@@ -6,7 +6,7 @@
 /* Bump this string with every change that gets shipped, so the Setup screen always
    shows which build is actually running — the fastest way to tell whether an update
    to app.js actually reached this device (vs. still loading a cached/old copy). */
-const APP_VERSION = 'v17 · 2026-11-15';
+const APP_VERSION = 'v18 · 2026-12-17';
 
 /* ---------- Storage ---------- */
 const STORE_KEY = 'dialin_v1';
@@ -16,12 +16,29 @@ function defaultDB(){ return { beans:[], shots:[], recipes:[], machines:[], grin
 // clean-up in initPhotos() refuses to run otherwise, so a failed read can never be
 // mistaken for "there are no bags, so every stored photo is unused".
 let DBLoadedOK = false;
+// Set when a saved record exists but couldn't be read and couldn't be copied aside either.
+// save() then refuses to write, so the unreadable record is never overwritten by an empty
+// database. Importing a backup or "Erase all data" clears it, since both replace it on purpose.
+let SaveBlocked = false;
 function loadDB(){
-  try{ const raw = localStorage.getItem(STORE_KEY); if(!raw) return defaultDB();
+  let raw = null;
+  try{ raw = localStorage.getItem(STORE_KEY); if(!raw) return defaultDB();
     const d = JSON.parse(raw);
     DBLoadedOK = true;
     return Object.assign(defaultDB(), d);
-  }catch(e){ return defaultDB(); }
+  }catch(e){
+    console.error('loadDB() failed:', e);
+    // Previously this just started empty, and the very next save() replaced the unreadable
+    // record for good. Keep a copy under its own key first, so nothing is lost silently.
+    if(raw){
+      try{ localStorage.setItem(STORE_KEY + '_unreadable_' + Date.now(), raw); }
+      catch(err){ SaveBlocked = true; }
+      setTimeout(()=>alert(SaveBlocked
+        ? "Your saved data couldn't be read. To protect it, Portafilter won't save anything until you import a backup (Setup → Import backup)."
+        : "Your saved data couldn't be read, so Portafilter started empty. A copy of the old data was kept on this device."), 0);
+    }
+    return defaultDB();
+  }
 }
 let DB = loadDB();
 /* Returns false instead of throwing when the write fails. It used to throw — and since
@@ -31,6 +48,7 @@ let DB = loadDB();
    too. The only way out was killing the app, which also lost the unsaved change. */
 let SaveWarnedAt = 0;
 function save(){
+  if(SaveBlocked){ console.error('save() skipped: saved data unreadable, not overwriting it'); return false; }
   try{ localStorage.setItem(STORE_KEY, JSON.stringify(DB)); return true; }
   catch(err){
     console.error('save() failed:', err);
@@ -217,10 +235,14 @@ function avgBeanRating(beanId){
   if(!vals.length) return null;
   return vals.reduce((a,b)=>a+b,0)/vals.length;
 }
+/* Best = highest-rated shot (its top drink rating, same measure as avgBeanRating); on a tie
+   the most recent one wins. Used to be simply the lowest ratio, ignoring ratings entirely.
+   Returns null until at least one shot of the bag has been rated. */
+function topStars(shot){ return shot.ratings.reduce((m,r)=>Math.max(m,r.stars||0),0); }
 function bestShot(beanId){
-  const shots = shotsForBean(beanId);
-  if(!shots.length) return null;
-  return shots.reduce((best,s)=> (!best || ratio(s)<ratio(best)) ? s : best, null);
+  let best = null;
+  shotsForBean(beanId).forEach(s=>{ const t = topStars(s); if(t>0 && (!best || t>topStars(best))) best = s; });
+  return best;
 }
 
 /* ---------- Misc utils (unchanged) ---------- */
@@ -1754,7 +1776,11 @@ const A = {
     const g=findGrinder(id); if(!g) return;
     const key = field==='min'?'grindDialMin':field==='max'?'grindDialMax':'grindDialStep';
     let v = Math.round((g[key]+delta)*10)/10;
-    if(field==='step') v = Math.max(0.1, v);
+    // Keep min below max (at least one step apart) and the step no wider than the range;
+    // min >= max used to make the grind ruler divide by zero (NaN position).
+    if(field==='min') v = Math.min(v, Math.round((g.grindDialMax - g.grindDialStep)*10)/10);
+    if(field==='max') v = Math.max(v, Math.round((g.grindDialMin + g.grindDialStep)*10)/10);
+    if(field==='step') v = Math.max(0.1, Math.min(v, Math.round((g.grindDialMax - g.grindDialMin)*10)/10));
     g[key]=v; save(); render();
   },
   toggleGrinderDial(id){ const g=findGrinder(id); if(g){ g.useDialForGrind=!g.useDialForGrind; save(); render(); } },
@@ -1793,7 +1819,8 @@ const A = {
     if(missing && !confirm(`${missing} bag photo${missing===1?'':'s'} couldn't be loaded and won't be in this backup. Export anyway?`)) return;
     const beans = DB.beans.map(b=>{ const c = Object.assign({}, b, {photoData: photoSrc(b)}); delete c.photoId; return c; });
     const bundle = { exportedAt:new Date().toISOString(), beans, shots:DB.shots, recipes:DB.recipes,
-      machines:DB.machines, grinders:DB.grinders, customFlavorTags: DB.customFlavorTags.map(t=>t.name) };
+      machines:DB.machines, grinders:DB.grinders, customFlavorTags: DB.customFlavorTags.map(t=>t.name),
+      customProcessTags: DB.customProcessTags.map(t=>t.name) };
     const blob = new Blob([JSON.stringify(bundle,null,2)], {type:'application/json'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1805,7 +1832,7 @@ const A = {
   },
   startImport(){ const inp=document.getElementById('fileInputImport'); inp.value=''; inp.click(); },
   eraseAllConfirm(){ confirmDialog('Erase all data?','Every bag, shot and recipe on this device. Export a backup first if you want it back.','Erase',true, ()=>{
-    DB = defaultDB(); save(); Nav = {tab:0, stacks:[[],[],[],[],[]], modal:null, confirm:null, toast:null}; render();
+    SaveBlocked = false; DB = defaultDB(); save(); Nav = {tab:0, stacks:[[],[],[],[],[]], modal:null, confirm:null, toast:null}; render();
     PhotoCache.clear();
     if(PhotoStoreOK) PhotoStore.clear().catch(err=>console.error('Clearing photos failed:', err));
   }); },
@@ -1884,6 +1911,7 @@ async function performImport(bundle){
     // Backups carry photos inline; move them into PhotoStore before saving, or a backup
     // with many photos would overflow localStorage exactly like before.
     if(PhotoStoreOK){ try{ await moveInlinePhotosToStore(); }catch(err){ console.error('Moving imported photos failed:', err); } }
+    SaveBlocked = false;
     save();
     Nav = {tab:0, stacks:[[],[],[],[],[]], modal:null, confirm:null, toast:null};
     toast('Backup restored');
