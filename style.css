@@ -303,3 +303,14 @@ input::placeholder,textarea::placeholder{color:var(--ink-faint);}
 .diamond-rating{display:flex; align-items:center; gap:8px;}
 .diamond-rating button{cursor:pointer; font-size:30px; line-height:1; background:none;}
 ::-webkit-scrollbar{display:none;}
+
+/* Log shot: recipe name and RPM side by side (shown when the active grinder has RPM presets) */
+.name-rpm-row{display:flex; gap:8px; margin-top:10px;}
+.name-rpm-row .dashed-field{flex:1; min-width:0; margin-top:0;}
+.name-rpm-row .dashed-field input{min-width:0;}
+.rpm-field{justify-content:space-between; padding-right:4px;}
+.rpm-ctl{display:flex; align-items:center;}
+.rpm-step{color:var(--ink-dim); font-size:22px; line-height:1; padding:0 8px;}
+.rpm-step:disabled{opacity:.25;}
+.rpm-val{font-weight:700; font-size:19px; color:var(--accent); min-width:46px; text-align:center; cursor:pointer; border-bottom:1px dotted var(--hair-strong);}
+.rpm-ctl .fval-edit{flex:none; text-align:center; font-family:'Barlow Condensed',sans-serif; font-size:19px; font-weight:700; color:var(--accent); background:none; border:none; border-bottom:1px solid var(--accent); padding:0;}

@@ -6,7 +6,7 @@
 /* Bump this string with every change that gets shipped, so the Setup screen always
    shows which build is actually running — the fastest way to tell whether an update
    to app.js actually reached this device (vs. still loading a cached/old copy). */
-const APP_VERSION = 'v18 · 2026-12-17';
+const APP_VERSION = 'v19 · 2026-12-17';
 
 /* ---------- Storage ---------- */
 const STORE_KEY = 'dialin_v1';
@@ -316,7 +316,7 @@ let Registry = { validators:{}, dragFields:{} };
    selection). Base tab-level screens get fresh params on every render, so this
    lives outside Nav/params instead. */
 let UIState = { shelfSeg:'Active', historySort:'Recent', historyFilter:'All', historyPage:1, historyPageSize:8,
-  recipePage:1, recipePageBreaks:[0] };
+  recipePage:1, recipePageBreaks:[0], addingRpm:false, newRpmText:'' };
 
 /* Buttons whose enabled state depends on live text-field values register a check here. */
 function regValidate(btnId, checkFn){ Registry.validators[btnId] = checkFn; }
@@ -921,7 +921,8 @@ function makeShotDraft(bean, existingShot){
       grindValue:gv, grindText:existingShot.grindSetting, recipeName:existingShot.recipeName, notes:existingShot.freeNotes,
       acidity:existingShot.acidity, sweetness:existingShot.sweetness, bitterness:existingShot.bitterness,
       bodyIntensity:existingShot.body, aftertaste:existingShot.aftertaste, extractionBalance:existingShot.extractionBalance,
-      flavorTags:[...existingShot.flavorTags], starsByType:stars, addingFlavor:false, newFlavorText:'' };
+      flavorTags:[...existingShot.flavorTags], starsByType:stars, addingFlavor:false, newFlavorText:'',
+      rpm: existingShot.rpm!=null ? existingShot.rpm : null };
   }
   const last = shotsForBean(bean.id)[0];
   let gv = 5;
@@ -929,8 +930,35 @@ function makeShotDraft(bean, existingShot){
   if(grinder) gv = Math.max(grinder.grindDialMin, Math.min(grinder.grindDialMax, gv));
   return { dose:DEFAULT_DOSE, yieldG:DEFAULT_DOSE*DEFAULT_RATIO, time:20, grindValue:gv, grindText: last?last.grindSetting:'',
     recipeName:'', notes:'', acidity:3, sweetness:3, bitterness:3, bodyIntensity:3, aftertaste:3, extractionBalance:5,
-    flavorTags:[], starsByType:{}, addingFlavor:false, newFlavorText:'' };
+    flavorTags:[], starsByType:{}, addingFlavor:false, newFlavorText:'',
+    rpm: defaultRpmFor(bean, grinder) };
 }
+/* ---------- Grinder RPM presets ----------
+   A grinder can carry a list of motor speeds (grinder.rpmPresets, e.g. a variable-speed
+   Lagom P80). When the active grinder has any, Log shot shows an RPM field next to the
+   recipe name; ‹ › step through the presets, tapping the number types any other value.
+   A new shot starts at the RPM of this bag's last shot (like grind), else the first preset. */
+function rpmPresets(grinder){ return grinder && Array.isArray(grinder.rpmPresets) ? [...grinder.rpmPresets].sort((a,b)=>a-b) : []; }
+function defaultRpmFor(bean, grinder){
+  const presets = rpmPresets(grinder);
+  if(!presets.length) return null;
+  const last = shotsForBean(bean.id).find(s=>s.rpm!=null);
+  return last ? last.rpm : presets[0];
+}
+function RpmField(draft){
+  const presets = rpmPresets(activeGrinder());
+  const v = draft.rpm;
+  const canDown = presets.some(r=> v==null || r<v), canUp = presets.some(r=> v==null || r>v);
+  return `<div class="dashed-field rpm-field">
+      <span class="dlabel">RPM</span>
+      <span class="rpm-ctl">
+        <button class="rpm-step" ${canDown?'':'disabled'} onclick="A.stepRpm(-1)">‹</button>
+        <span class="rpm-val bc" id="rpm-val" onclick="A.editRpm()">${v!=null?escapeHtml(String(v)):'—'}</span>
+        <button class="rpm-step" ${canUp?'':'disabled'} onclick="A.stepRpm(1)">›</button>
+      </span>
+    </div>`;
+}
+function rpmLabel(shot){ return shot.rpm!=null ? ` · ${escapeHtml(String(shot.rpm))} rpm` : ''; }
 function LogShotScreen(params){
   const bean = findBean(params.beanId);
   if(!bean) return `<div class="empty-msg">Bag not found.</div>`;
@@ -989,11 +1017,18 @@ function GrindParamsStepView(bean, params){
     ${yieldField}
     <div style="border-top:1px solid var(--hair);"></div>
     ${timeField}
-    <div class="dashed-field">
+    ${(rpmPresets(grinder).length || draft.rpm!=null) ? `<div class="name-rpm-row">
+      <div class="dashed-field">
+        <span class="dlabel">Name</span>
+        <input type="text" value="${escapeHtml(draft.recipeName)}" placeholder="Recipe (opt.)" style="color:var(--ink);"
+          oninput="A.setDraftField('recipeName',this.value)">
+      </div>
+      ${RpmField(draft)}
+    </div>` : `<div class="dashed-field">
       <span class="dlabel">Name</span>
       <input type="text" value="${escapeHtml(draft.recipeName)}" placeholder="Recipe name (optional)" style="color:var(--ink);"
         oninput="A.setDraftField('recipeName',this.value)">
-    </div>
+    </div>`}
     <div style="margin:12px 0 6px;"><span class="section-label" style="margin:0;">Machine profile</span></div>
     <div class="chip-row">
       ${recipes.map(rec=>`<button class="chip ${draft.recipeName===rec.name?'selected':''}" onclick="A.pickRecipeChip('${rec.id}')">${escapeHtml(rec.name)}</button>`).join('')}
@@ -1093,7 +1128,7 @@ function HistoryShotRow(shot, showBean){
       <span class="verdict">${extractionWording(shot.extractionBalance)}</span>
     </div>
     <div class="l2">
-      <span>Grind ${escapeHtml(shot.grindSetting)} · ${shot.timeSeconds}s</span>
+      <span>Grind ${escapeHtml(shot.grindSetting)}${rpmLabel(shot)} · ${shot.timeSeconds}s</span>
       <span class="when">${escapeHtml(shot.recipeName||'')} ${timestampLabel(shot.date)}</span>
     </div>
     <div class="l3">${pips.join('')}${bean ? `<span class="bean">${escapeHtml(bean.name)}</span>` : ''}</div>
@@ -1168,7 +1203,7 @@ function BagDetailScreen(params){
           <span class="bc" style="font-weight:700;font-size:26px;">${fmtNum(best.doseGrams,1)} → ${fmtNum(best.yieldGrams,1)}</span>
           <span class="bc" style="font-weight:600;font-size:20px;color:var(--accent);">${ratioLabel(best)}</span>
         </div>
-        <div style="margin-top:5px;" class="bsc">Grind ${escapeHtml(best.grindSetting)} · ${best.timeSeconds}s${best.recipeName?` · ${escapeHtml(best.recipeName)}`:''}</div>
+        <div style="margin-top:5px;" class="bsc">Grind ${escapeHtml(best.grindSetting)}${rpmLabel(best)} · ${best.timeSeconds}s${best.recipeName?` · ${escapeHtml(best.recipeName)}`:''}</div>
       </div>` : ''}
     <span class="section-label">Notes</span>
     <textarea data-autosize rows="1" class="dashed-note" placeholder="Tasting notes, observations…"
@@ -1459,6 +1494,14 @@ function GrinderDetailScreen(params){
     <div class="chip-row">
       ${burrOpts.map(b=>`<button class="chip ${burr===b?'selected':''}" onclick="A.setGrinderChip('${g.id}','burr','${b}')">${b}</button>`).join('')}
     </div>
+    <span class="section-label">RPM presets</span>
+    <div class="chip-row">
+      ${rpmPresets(g).map(r=>`<button class="chip" data-longpress="A.confirmRemoveRpm('${g.id}',${r})">${r}</button>`).join('')}
+      ${UIState.addingRpm
+        ? `<div class="chip-input"><input type="text" inputmode="numeric" autofocus value="${escapeHtml(UIState.newRpmText)}" placeholder="e.g. 900" oninput="A.setNewRpmText(this.value)" onkeydown="if(event.key==='Enter')A.commitRpmPreset('${g.id}')"><button onclick="A.commitRpmPreset('${g.id}')">✓</button></div>`
+        : `<button class="chip dashed" onclick="A.startAddRpm()">+ Add</button>`}
+    </div>
+    <div class="bsc" style="font-size:11px;color:var(--ink-faint);margin-top:6px;">Hold a preset to remove it. Without presets, Log shot has no RPM field.</div>
     <span class="section-label">Dial range</span>
     <div class="row-list">
       ${stepperRow('Min', fmtNum(g.grindDialMin,1), `A.bumpGrinderRange('${g.id}','min',-0.5)`, `A.bumpGrinderRange('${g.id}','min',0.5)`)}
@@ -1652,12 +1695,12 @@ const A = {
     const ratings = Object.keys(d.starsByType).filter(k=>d.starsByType[k]>0).map(k=>({drinkType:k, stars:d.starsByType[k]}));
     if(p.shotId){
       const shot = findShot(p.shotId);
-      Object.assign(shot, {doseGrams:d.dose, yieldGrams:d.yieldG, timeSeconds:Math.round(d.time), grindSetting:finalGrind,
+      Object.assign(shot, {doseGrams:d.dose, yieldGrams:d.yieldG, timeSeconds:Math.round(d.time), grindSetting:finalGrind, rpm:d.rpm!=null?d.rpm:null,
         recipeName:d.recipeName, freeNotes:d.notes, acidity:d.acidity, sweetness:d.sweetness, bitterness:d.bitterness,
         body:d.bodyIntensity, aftertaste:d.aftertaste, extractionBalance:d.extractionBalance, flavorTags:d.flavorTags, ratings});
     } else {
       DB.shots.push({id:uid(), beanId:p.beanId, date:new Date().toISOString(), doseGrams:d.dose, yieldGrams:d.yieldG,
-        timeSeconds:Math.round(d.time), grindSetting:finalGrind, recipeName:d.recipeName, freeNotes:d.notes,
+        timeSeconds:Math.round(d.time), grindSetting:finalGrind, rpm:d.rpm!=null?d.rpm:null, recipeName:d.recipeName, freeNotes:d.notes,
         acidity:d.acidity, sweetness:d.sweetness, bitterness:d.bitterness, body:d.bodyIntensity, aftertaste:d.aftertaste,
         extractionBalance:d.extractionBalance, flavorTags:d.flavorTags, ratings});
     }
@@ -1766,7 +1809,47 @@ const A = {
     if(p.forMachineId){ const m=findMachine(p.forMachineId); if(m){ if(!m.recipeIds) m.recipeIds=[]; m.recipeIds.push(recipe.id); } }
     save(); Nav.modal=null; render(); },
 
-  openGrinderDetail(id){ pushStack('grinder-detail', {grinderId:id}); },
+  openGrinderDetail(id){ UIState.addingRpm=false; UIState.newRpmText=''; pushStack('grinder-detail', {grinderId:id}); },
+  startAddRpm(){ UIState.addingRpm=true; UIState.newRpmText=''; render(); },
+  setNewRpmText(v){ UIState.newRpmText=v; },
+  commitRpmPreset(id){
+    const g=findGrinder(id); if(!g) return;
+    const v=Math.round(parseFloat(String(UIState.newRpmText).replace(',','.')));
+    UIState.addingRpm=false; UIState.newRpmText='';
+    if(v>0){ if(!Array.isArray(g.rpmPresets)) g.rpmPresets=[]; if(!g.rpmPresets.includes(v)) g.rpmPresets.push(v); save(); }
+    render();
+  },
+  confirmRemoveRpm(id, rpm){
+    confirmDialog('Remove this RPM preset?', rpm+' rpm will no longer be offered on Log shot. Shots already logged keep it.', 'Remove', true, ()=>{
+      const g=findGrinder(id); if(g && Array.isArray(g.rpmPresets)) g.rpmPresets=g.rpmPresets.filter(r=>r!==rpm);
+      save(); render();
+    });
+  },
+  stepRpm(dir){
+    const d=currentTop().params.draft; const presets=rpmPresets(activeGrinder()); if(!presets.length) return;
+    const v=d.rpm;
+    // From a typed value that isn't a preset, step to the nearest preset in that direction.
+    const next = v==null ? presets[0] : dir>0 ? presets.find(r=>r>v) : [...presets].reverse().find(r=>r<v);
+    if(next!=null){ d.rpm=next; render(); }
+  },
+  editRpm(){
+    const d=currentTop().params.draft;
+    const el=document.getElementById('rpm-val'); if(!el) return;
+    const rect=el.getBoundingClientRect();
+    const input=document.createElement('input');
+    input.type='text'; input.inputMode='numeric'; input.className='fval-edit';
+    input.value = d.rpm!=null ? String(d.rpm) : '';
+    input.style.width=Math.max(rect.width,56)+'px';
+    el.replaceWith(input); input.focus(); input.select();
+    let done=false;
+    const commit=()=>{ if(done) return; done=true;
+      const t=input.value.trim();
+      if(t===''){ d.rpm = rpmPresets(activeGrinder()).length ? d.rpm : null; }
+      else { const v=Math.round(parseFloat(t.replace(',','.'))); if(v>0) d.rpm=v; }
+      render(); };
+    input.addEventListener('blur', commit);
+    input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); input.blur(); } });
+  },
   openMachineDetail(id){ pushStack('machine-detail', {machineId:id}); },
   openAddGrinder(){ openModal('add-grinder', {draft:{name:'',brand:'',burr:'Conical'}}); },
   openAddMachine(){ openModal('add-machine', {draft:{name:'',brand:'',type:'Pump'}}); },
