@@ -11,7 +11,7 @@ once it's actually hosted (see below) — `file://` pages have some Safari quirk
 ## Host it for free (recommended)
 **GitHub Pages** — since you already have a GitHub repo:
 1. Create a new repo (or a `gh-pages` branch in an existing one).
-2. Upload all 6 files in this folder (`index.html`, `app.js`, `manifest.json`, `sw.js`,
+2. Upload all 7 files in this folder (`index.html`, `app.js`, `style.css`, `manifest.json`, `sw.js`,
    `icon-192.png`, `icon-512.png`) to the repo root.
 3. Repo → Settings → Pages → Deploy from branch → pick `main` (or `gh-pages`) / root.
 4. GitHub gives you a URL like `https://yourname.github.io/reponame/`.
