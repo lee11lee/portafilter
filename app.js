@@ -934,7 +934,7 @@ function makeShotDraft(bean, existingShot){
   if(last){ const p=parseFloat(last.grindSetting); if(!isNaN(p)) gv=p; }
   if(grinder) gv = Math.max(grinder.grindDialMin, Math.min(grinder.grindDialMax, gv));
   const draft = { dose:DEFAULT_DOSE, yieldG:DEFAULT_DOSE*DEFAULT_RATIO, time:20, grindValue:gv, grindText: last?last.grindSetting:'',
-    recipeName:'', notes:'', acidity:3, sweetness:3, bitterness:3, bodyIntensity:3, aftertaste:3, extractionBalance:5,
+    recipeName: last ? (last.recipeName||'') : '', notes:'', acidity:3, sweetness:3, bitterness:3, bodyIntensity:3, aftertaste:3, extractionBalance:5,
     flavorTags:[], starsByType:{}, addingFlavor:false, newFlavorText:'',
     rpm: defaultRpmFor(bean, grinder), nextGrind:'', nextYield:'', nextTime:'', nextNote:'' };
   // "Next time" plan left on this bag's last shot: pre-fill it and show the card on Log shot.
@@ -986,7 +986,8 @@ function NextPlanCard(draft){
    A grinder can carry a list of motor speeds (grinder.rpmPresets, e.g. a variable-speed
    Lagom P80). When the active grinder has any, Log shot shows an RPM field next to the
    recipe name; ‹ › step through the presets, tapping the number types any other value.
-   A new shot starts at the RPM of this bag's last shot (like grind), else the first preset. */
+   A new shot starts at the RPM of this bag's last shot (like grind), else the first preset.
+   The recipe name / machine profile also carries over from the bag's last shot. */
 function rpmPresets(grinder){ return grinder && Array.isArray(grinder.rpmPresets) ? [...grinder.rpmPresets].sort((a,b)=>a-b) : []; }
 function defaultRpmFor(bean, grinder){
   const presets = rpmPresets(grinder);
