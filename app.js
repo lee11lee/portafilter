@@ -6,7 +6,7 @@
 /* Bump this string with every change that gets shipped, so the Setup screen always
    shows which build is actually running — the fastest way to tell whether an update
    to app.js actually reached this device (vs. still loading a cached/old copy). */
-const APP_VERSION = 'v19 · 2026-12-17';
+const APP_VERSION = 'v20 · 2026-12-18';
 
 /* ---------- Storage ---------- */
 const STORE_KEY = 'dialin_v1';
@@ -418,6 +418,7 @@ function renderModal(){
     case 'add-machine': inner = AddMachineModal(m.params); break;
     case 'add-grinder': inner = AddGrinderModal(m.params); break;
     case 'finish-bean': inner = FinishBeanModal(m.params); break;
+    case 'flavour-wheel': inner = FlavourWheelModal(m.params); break;
     default: inner = '';
   }
   return `<div class="overlay" onclick="if(event.target===this) A.closeModal()"><div class="sheet">${inner}</div></div>`;
@@ -1074,6 +1075,9 @@ function TasteStepView(bean, params){
         const isCustom = customNames.has(name);
         return `<button class="chip ${sel?'selected':''}" onclick="A.toggleFlavor('${escapeHtml(name).replace(/'/g,"\\'")}')" ${isCustom?`data-longpress="A.confirmRemoveFlavor('${escapeHtml(name).replace(/'/g,"\\'")}')"`:''}>${escapeHtml(name)}</button>`;
       }).join('')}
+      ${draft.flavorTags.filter(f=>!flavorNames.some(n=>n.toLowerCase()===f.toLowerCase())).map(f=>
+        `<button class="chip selected" onclick="A.toggleFlavor('${escapeHtml(f).replace(/'/g,"\\'")}')">${escapeHtml(f)}</button>`).join('')}
+      <button class="chip dashed" onclick="A.openFlavourWheel()">◎ Wheel</button>
       ${draft.addingFlavor
         ? `<div class="chip-input"><input type="text" autofocus value="${escapeHtml(draft.newFlavorText)}" placeholder="New tag" oninput="A.setDraftField('newFlavorText',this.value)" onkeydown="if(event.key==='Enter')A.commitNewFlavor()"><button onclick="A.commitNewFlavor()">✓</button></div>`
         : `<button class="chip dashed" onclick="A.setDraftFlag('addingFlavor',true)">+ Add</button>`}
@@ -1134,6 +1138,128 @@ function HistoryShotRow(shot, showBean){
     <div class="l3">${pips.join('')}${bean ? `<span class="bean">${escapeHtml(bean.name)}</span>` : ''}</div>
     </div>
   </button>`;
+}
+
+/* ===================== Modal: Flavour wheel =====================
+   Zoom wheel: the first ring shows the flavour families; tapping one zooms into its
+   sub-categories, and those that have flavours zoom in once more. Tapping a flavour (or a
+   sub-category without flavours) picks or unpicks it. The centre (or a swipe
+   right) goes back. Picks go straight into the shot draft's flavorTags as plain names,
+   like the chips, so backups and history need no change. Cancel restores the tags the
+   sheet was opened with. */
+// Family -> sub-category -> flavour. A sub-category given as a plain string has no
+// flavours of its own and is picked directly (e.g. "Black Tea").
+const FLAVOUR_WHEEL = [
+  {n:'Floral', c:'#A9607F', k:['Black Tea', {n:'Floral', k:['Chamomile','Rose','Jasmine']}]},
+  {n:'Fruity', c:'#B4472F', k:[
+    {n:'Berry', k:['Blackberry','Raspberry','Blueberry','Strawberry']},
+    {n:'Dried Fruit', k:['Raisin','Prune']},
+    {n:'Other Fruit', k:['Coconut','Cherry','Pomegranate','Pineapple','Grape','Apple','Peach','Pear']},
+    {n:'Citrus Fruit', k:['Grapefruit','Orange','Lemon','Lime']}]},
+  {n:'Sour / Fermented', c:'#7F5482', k:[
+    {n:'Sour', k:['Sour Aromatics','Acetic Acid','Butyric Acid','Isovaleric Acid','Citric Acid','Malic Acid']},
+    {n:'Alcohol / Fermented', k:['Winey','Whiskey','Fermented','Overripe']}]},
+  {n:'Green / Vegetative', c:'#5E7A3C', k:['Olive Oil','Raw',
+    {n:'Green / Vegetative', k:['Under-ripe','Peapod','Fresh','Dark Green','Vegetative','Hay-like','Herb-like']}, 'Beany']},
+  {n:'Other', c:'#56636B', k:[
+    {n:'Papery / Musty', k:['Stale','Cardboard','Papery','Woody','Moldy / Damp','Musty / Dusty','Musty / Earthy','Animalic','Meaty / Brothy','Phenolic']},
+    {n:'Chemical', k:['Bitter','Salty','Medicinal','Petroleum','Skunky','Rubber']}]},
+  {n:'Roasted', c:'#6A5442', k:['Pipe Tobacco','Tobacco',
+    {n:'Burnt', k:['Acrid','Ashy','Smoky','Brown, Roast']},
+    {n:'Cereal', k:['Grain','Malt']}]},
+  {n:'Spices', c:'#963B28', k:['Pungent','Pepper', {n:'Brown Spice', k:['Anise','Nutmeg','Cinnamon','Clove']}]},
+  {n:'Nutty / Cocoa', c:'#7C4C2C', k:[{n:'Nutty', k:['Peanuts','Hazelnut','Almond']}, {n:'Cocoa', k:['Chocolate','Dark Chocolate']}]},
+  {n:'Sweet', c:'#C68A2C', k:[{n:'Brown Sugar', k:['Molasses','Maple Syrup','Caramelized','Honey']}, 'Vanilla','Vanillin','Overall Sweet','Sweet Aromatics']}
+];
+// Every pickable name under a node (a family, a sub-category, or a plain string itself).
+function wheelLeaves(node){ return typeof node==='string' ? [node] : node.k.flatMap(wheelLeaves); }
+function wheelPt(c,r,a){ const t=(a-90)*Math.PI/180; return [c+r*Math.cos(t), c+r*Math.sin(t)]; }
+function wheelArc(c,r0,r1,a0,a1){
+  const L=(a1-a0)>180?1:0, [x0,y0]=wheelPt(c,r1,a0),[x1,y1]=wheelPt(c,r1,a1),[x2,y2]=wheelPt(c,r0,a1),[x3,y3]=wheelPt(c,r0,a0);
+  return `M${x0} ${y0}A${r1} ${r1} 0 ${L} 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 ${L} 0 ${x3} ${y3}Z`;
+}
+// Text along the slice's radius, flipped on the left half so it never reads upside down.
+// Names with " / " go on two lines; the size shrinks until the longest line fits the ring.
+function wheelLabel(c,r,a,txt,size,fill){
+  const [x,y]=wheelPt(c,r,a), n=((a%360)+360)%360, rot = n<180 ? n-90 : n+90;
+  const lines = txt.includes(' / ') ? txt.split(' / ').map((l,i,arr)=> i<arr.length-1 ? l+' /' : l) : [txt];
+  const fs = Math.min(size, 84/(Math.max(...lines.map(l=>l.length))*0.55));
+  const spans = lines.map((l,i)=>`<tspan x="${x}" dy="${i===0 ? -(lines.length-1)*0.55 : 1.1}em">${escapeHtml(l)}</tspan>`).join('');
+  return `<text x="${x}" y="${y}" font-size="${fs.toFixed(1)}" fill="${fill}" text-anchor="middle" dominant-baseline="central" transform="rotate(${rot} ${x} ${y})">${spans}</text>`;
+}
+function wheelShade(hex,t){ const n=parseInt(hex.slice(1),16), m=v=>Math.round(v*(1-t)); return `rgb(${m(n>>16)},${m(n>>8&255)},${m(n&255)})`; }
+const jsq = s => escapeHtml(s).replace(/'/g,"\\'");
+function hasTag(draft,name){ return draft.flavorTags.some(f=>f.toLowerCase()===name.toLowerCase()); }
+function recentFlavours(){
+  const out=[];
+  [...DB.shots].sort((a,b)=>new Date(b.date)-new Date(a.date)).forEach(s=>(s.flavorTags||[]).forEach(f=>{
+    if(out.length<8 && !out.some(o=>o.toLowerCase()===f.toLowerCase())) out.push(f); }));
+  return out;
+}
+function FlavourWheelSvg(params){
+  const draft=params.draft, W=330, c=W/2, r0=62, r1=158, path=params.path;
+  const fam = path.length ? FLAVOUR_WHEEL[path[0]] : null;
+  const sub = path.length>1 ? fam.k[path[1]] : null;
+  const node = sub || fam;
+  const items = node ? node.k : FLAVOUR_WHEEL;
+  const N=items.length, step=360/N;
+  let s='';
+  items.forEach((it,i)=>{
+    const a0=i*step, a1=a0+step, mid=a0+step/2;
+    const leaf = typeof it==='string';
+    const name = leaf ? it : it.n;
+    const on = leaf && hasTag(draft,it);
+    const colour = fam ? fam.c : it.c;
+    // Slices that open further are drawn in the full family colour, pickable ones darker.
+    const fill = on ? 'var(--accent)' : (leaf ? wheelShade(colour,.38) : colour);
+    const act = leaf ? `A.wheelToggle('${jsq(it)}')` : `A.wheelOpen(${i})`;
+    s += `<path class="wslice" d="${wheelArc(c,r0,r1,a0+.3,a1-.3)}" fill="${fill}" onclick="${act}"/>`;
+    s += wheelLabel(c,(r0+r1)/2+6,mid,(on?'✓ ':'')+name,N>8?12:13.5,on?'#000':'#F3E6D3');
+    if(!leaf){
+      const k = wheelLeaves(it).filter(n=>hasTag(draft,n)).length;
+      if(k){ const [x,y]=wheelPt(c,r1-16,mid+Math.min(step*0.3,14)); s += `<circle cx="${x}" cy="${y}" r="9" fill="var(--accent)"/><text x="${x}" y="${y}" font-size="11" fill="#000" text-anchor="middle" dominant-baseline="central">${k}</text>`; }
+    }
+  });
+  const centre = node
+    ? `<g onclick="A.wheelBack()" style="cursor:pointer"><circle cx="${c}" cy="${c}" r="${r0-6}" fill="#000" stroke="${fam.c}" stroke-width="2"/>
+        <text x="${c}" y="${c-14}" font-size="22" fill="var(--accent)" text-anchor="middle" dominant-baseline="central">‹</text>
+        ${node.n.toUpperCase().split(' / ').map((l,i,arr)=>`<text x="${c}" y="${c+10+i*14}" font-size="${node.n.length>14?9.5:11}" fill="var(--ink)" text-anchor="middle" dominant-baseline="central" letter-spacing="1.2">${escapeHtml(l)}${i<arr.length-1?' /':''}</text>`).join('')}</g>`
+    : `<circle cx="${c}" cy="${c}" r="${r0-6}" fill="#000" stroke="var(--hair)"/>
+       <text x="${c}" y="${c-8}" font-size="11.5" fill="var(--ink-dim)" text-anchor="middle" letter-spacing="2">PICK A</text>
+       <text x="${c}" y="${c+9}" font-size="11.5" fill="var(--ink-dim)" text-anchor="middle" letter-spacing="2">FAMILY</text>`;
+  const crumb = node ? ['All', fam.n, sub && sub.n].filter(Boolean).map(escapeHtml).join(' › ') : 'Tap a family, then its flavours';
+  const hint = !node ? 'Numbers show what you picked in a family'
+    : items.some(x=>typeof x!=='string') && items.some(x=>typeof x==='string') ? 'Bright slices open · dark ones are picked directly'
+    : 'Tap the centre or swipe right to go back';
+  return `<div class="wheel-crumb">${crumb}</div>
+    <svg class="flavour-wheel" id="flavour-wheel" viewBox="0 0 ${W} ${W}"><g class="${params.zoomed?'wzoom':''}">${s}</g>${centre}</svg>
+    <div class="wheel-hint">${hint}</div>`;
+}
+function FlavourWheelResults(params){
+  const draft=params.draft, t=(params.q||'').trim().toLowerCase();
+  const chip = n=>`<button class="chip ${hasTag(draft,n)?'selected':''}" onclick="A.wheelToggle('${jsq(n)}')">${escapeHtml(n)}</button>`;
+  const groups = FLAVOUR_WHEEL.map(f=>({n:f.n, hits:[...new Set(f.n.toLowerCase().includes(t) ? wheelLeaves(f)
+      : f.k.flatMap(x=> typeof x==='string' ? (x.toLowerCase().includes(t)?[x]:[]) : x.n.toLowerCase().includes(t) ? x.k : x.k.filter(n=>n.toLowerCase().includes(t))))]})).filter(g=>g.hits.length);
+  const custom = allFlavorNames().filter(n=>n.toLowerCase().includes(t) && !FLAVOUR_WHEEL.some(f=>wheelLeaves(f).some(k=>k.toLowerCase()===n.toLowerCase())));
+  if(custom.length) groups.push({n:'Your tags', hits:custom});
+  const exact = groups.some(g=>g.hits.some(n=>n.toLowerCase()===t));
+  return groups.map(g=>`<div class="wheel-group">${escapeHtml(g.n)}</div><div class="chip-row">${g.hits.map(chip).join('')}</div>`).join('')
+    + (exact ? '' : `<div class="chip-row" style="margin-top:14px;"><button class="chip dashed" onclick="A.wheelAddCustom()">+ Add “${escapeHtml(params.q.trim())}” as your own</button></div>`);
+}
+function FlavourWheelBody(params){ return (params.q||'').trim() ? FlavourWheelResults(params) : FlavourWheelSvg(params); }
+function FlavourWheelModal(params){
+  const draft=params.draft, recent=recentFlavours();
+  return `<div class="sheet-nav">
+      <button onclick="A.wheelCancel()">Cancel</button>
+      <span class="title">Flavour wheel</span>
+      <button class="save" onclick="A.closeModal()">Done</button>
+    </div>
+    <div class="dashed-field" style="margin-top:0;"><span class="dlabel">Find</span>
+      <input type="search" id="wheel-q" value="${escapeHtml(params.q||'')}" placeholder="Search all flavours" style="color:var(--ink);" oninput="A.wheelSearch(this.value)"></div>
+    ${recent.length ? `<div class="wheel-recent"><span class="k">Recent</span>${recent.map(n=>`<button class="chip ${hasTag(draft,n)?'selected':''}" onclick="A.wheelToggle('${jsq(n)}')">${escapeHtml(n)}</button>`).join('')}</div>` : ''}
+    <div id="wheel-body">${FlavourWheelBody(params)}</div>
+    <div class="wheel-tray"><div class="k">Picked · ${draft.flavorTags.length}</div>
+      <div class="chip-row">${draft.flavorTags.length ? draft.flavorTags.map(n=>`<button class="chip selected" onclick="A.wheelToggle('${jsq(n)}')">${escapeHtml(n)} ×</button>`).join('') : '<span class="wheel-empty">Nothing picked yet</span>'}</div></div>`;
 }
 
 /* ===================== Screen: Bean Shelf (9B) ===================== */
@@ -1710,6 +1836,26 @@ const A = {
   },
   deleteShotConfirm(shotId){ confirmDialog('Delete this shot?','This cannot be undone.','Delete',true, ()=>{ DB.shots=DB.shots.filter(s=>s.id!==shotId); save(); popStack(); }); },
   setDrinkStar(typeId,val){ const d=currentTop().params.draft; const cur=d.starsByType[typeId]||0; d.starsByType[typeId]=(cur===val)?0:val; render(); },
+  openFlavourWheel(){
+    const d=currentTop().params.draft;
+    openModal('flavour-wheel', {draft:d, before:[...d.flavorTags], path:[], q:'', zoomed:false});
+  },
+  wheelOpen(i){ const p=Nav.modal.params; p.path.push(i); p.zoomed=true; render(); p.zoomed=false; },
+  wheelBack(){ const p=Nav.modal.params; if(!p.path.length) return; p.path.pop(); p.zoomed=true; render(); p.zoomed=false; },
+  wheelToggle(name){
+    const d=Nav.modal.params.draft; const i=d.flavorTags.findIndex(f=>f.toLowerCase()===name.toLowerCase());
+    if(i>=0) d.flavorTags.splice(i,1); else d.flavorTags.push(name);
+    const y=document.querySelector('.sheet') ? document.querySelector('.sheet').scrollTop : 0;
+    render(); const sh=document.querySelector('.sheet'); if(sh) sh.scrollTop=y;
+  },
+  wheelSearch(v){ const p=Nav.modal.params; p.q=v; const b=document.getElementById('wheel-body'); if(b) b.innerHTML=FlavourWheelBody(p); },
+  wheelAddCustom(){
+    const p=Nav.modal.params, t=(p.q||'').trim(); if(!t) return;
+    if(!allFlavorNames().some(n=>n.toLowerCase()===t.toLowerCase())){ DB.customFlavorTags.push({id:uid(),name:t,createdAt:Date.now()}); save(); }
+    if(!hasTag(p.draft,t)) p.draft.flavorTags.push(t);
+    p.q=''; render();
+  },
+  wheelCancel(){ const p=Nav.modal.params; p.draft.flavorTags.splice(0, p.draft.flavorTags.length, ...p.before); closeModal(); },
   toggleFlavor(name){ const d=currentTop().params.draft; const idx=d.flavorTags.findIndex(f=>f.toLowerCase()===name.toLowerCase());
     if(idx>=0) d.flavorTags.splice(idx,1); else d.flavorTags.push(name); render(); },
   commitNewFlavor(){
@@ -2010,6 +2156,18 @@ async function performImport(bundle){
    1, a pushed screen → the one before). A short or slow drag springs back. Home-screen web
    apps don't get the system swipe-back, since the app's screens aren't browser history. */
 const SWIPE_EDGE_PX = 20;
+function initWheelSwipe(){
+  let x0=null, y0=0;
+  document.addEventListener('touchstart', e=>{
+    x0 = (Nav.modal && Nav.modal.screen==='flavour-wheel' && Nav.modal.params.path.length && e.target.closest && e.target.closest('#wheel-body')) ? e.touches[0].clientX : null;
+    y0 = e.touches[0].clientY;
+  }, {passive:true});
+  document.addEventListener('touchend', e=>{
+    if(x0===null) return; const t=e.changedTouches[0];
+    if(t.clientX-x0>70 && Math.abs(t.clientY-y0)<50) A.wheelBack();
+    x0=null;
+  });
+}
 function initSwipeBack(){
   let s = null;
   document.addEventListener('touchstart', e=>{
@@ -2062,6 +2220,7 @@ function initSwipeBack(){
 async function initApp(){
   initStaticInputs();
   initSwipeBack();
+  initWheelSwipe();
   // Photos are set up before the first render, so thumbnails don't pop in and old inline
   // photos are moved out of localStorage before anything else tries to save. Safari has
   // been known to leave indexedDB.open() hanging, so don't wait on it forever.
