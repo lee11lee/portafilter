@@ -1141,31 +1141,51 @@ function HistoryShotRow(shot, showBean){
 }
 
 /* ===================== Modal: Flavour wheel =====================
-   Zoom wheel: the first ring shows the flavour families; tapping one zooms the wheel into
-   that family's flavours, where a tap picks or unpicks a flavour. The centre (or a swipe
+   Zoom wheel: the first ring shows the flavour families; tapping one zooms into its
+   sub-categories, and those that have flavours zoom in once more. Tapping a flavour (or a
+   sub-category without flavours) picks or unpicks it. The centre (or a swipe
    right) goes back. Picks go straight into the shot draft's flavorTags as plain names,
    like the chips, so backups and history need no change. Cancel restores the tags the
    sheet was opened with. */
+// Family -> sub-category -> flavour. A sub-category given as a plain string has no
+// flavours of its own and is picked directly (e.g. "Schwarzer Tee").
 const FLAVOUR_WHEEL = [
-  {n:'Fruity', c:'#B4472F', k:['Blueberry','Raspberry','Strawberry','Blackcurrant','Lemon','Lime','Orange','Grapefruit','Peach','Apricot','Cherry','Plum','Mango','Pineapple','Passion fruit','Red apple','Pear','Grape','Raisin','Fig']},
-  {n:'Floral', c:'#A9607F', k:['Jasmine','Rose','Lavender','Orange blossom','Hibiscus','Black tea','Bergamot']},
-  {n:'Sweet', c:'#C68A2C', k:['Honey','Caramel','Brown sugar','Maple','Vanilla','Molasses','Toffee']},
-  {n:'Choc & nut', c:'#7C4C2C', k:['Milk chocolate','Dark chocolate','Cocoa','Hazelnut','Almond','Peanut','Walnut']},
-  {n:'Spice', c:'#963B28', k:['Cinnamon','Clove','Cardamom','Nutmeg','Black pepper','Anise']},
-  {n:'Roast', c:'#6A5442', k:['Toast','Malt','Cereal','Tobacco','Smoky','Burnt']},
-  {n:'Fermented', c:'#7F5482', k:['Winey','Rum','Whiskey','Yogurt','Overripe','Boozy']},
-  {n:'Green', c:'#5E7A3C', k:['Herbal','Grassy','Mint','Tomato','Pea','Cucumber']},
-  {n:'Off notes', c:'#56636B', k:['Papery','Earthy','Woody','Rubber','Medicinal','Stale']}
+  {n:'Blumig', c:'#A9607F', k:['Schwarzer Tee', {n:'Blumig', k:['Kamille','Rose','Jasmin']}]},
+  {n:'Fruchtig', c:'#B4472F', k:[
+    {n:'Beere', k:['Brombeere','Himbeere','Blaubeere','Erdbeere']},
+    {n:'Trockenfrucht', k:['Rosine','Pflaume']},
+    {n:'Andere Früchte', k:['Kokosnuss','Kirsche','Granatapfel','Ananas','Traube','Apfel','Pfirsich','Birne']},
+    {n:'Zitrusfrucht', k:['Grapefruit','Orange','Zitrone','Limette']}]},
+  {n:'Sauer / Fermentiert', c:'#7F5482', k:[
+    {n:'Sauer', k:['Saueraromen','Essigsäure','Buttersäure','Isovaleriansäure','Zitronensäure','Apfelsäure']},
+    {n:'Alkohol / Fermentiert', k:['Weinartig','Whiskey','Fermentiert','Überreif']}]},
+  {n:'Grün / Pflanzlich', c:'#5E7A3C', k:['Olivenöl','Roh',
+    {n:'Grün / Vegetativ', k:['Unreif','Erbsenschote','Frisch','Dunkelgrün','Pflanzlich','Heuartig','Kräuterartig']}, 'Bohnig']},
+  {n:'Andere', c:'#56636B', k:[
+    {n:'Papierig / Muffig', k:['Abgestanden','Karton','Papierig','Holzig','Schimmlig / Feucht','Muffig / Staubig','Muffig / Erdig','Tierisch','Brühig','Phenolisch']},
+    {n:'Chemisch', k:['Bitter','Salzig','Medizinisch','Petroleum','Skunkig','Gummi']}]},
+  {n:'Geröstet', c:'#6A5442', k:['Pfeifentabak','Tabak',
+    {n:'Verbrannt', k:['Scharf / Beißend','Aschig','Rauchig','Röstbraun']},
+    {n:'Getreide', k:['Getreide','Malz']}]},
+  {n:'Gewürze', c:'#963B28', k:['Scharf','Pfeffer', {n:'Braune Gewürze', k:['Anis','Muskatnuss','Zimt','Nelke']}]},
+  {n:'Nussig / Kakao', c:'#7C4C2C', k:[{n:'Nussig', k:['Erdnuss','Haselnuss','Mandel']}, {n:'Kakao', k:['Schokolade','Dunkle Schokolade']}]},
+  {n:'Süß', c:'#C68A2C', k:[{n:'Brauner Zucker', k:['Melasse','Ahornsirup','Karamellisiert','Honig']}, 'Vanille','Vanillin','Süße Aromastoffe','Allgemein süß']}
 ];
+// Every pickable name under a node (a family, a sub-category, or a plain string itself).
+function wheelLeaves(node){ return typeof node==='string' ? [node] : node.k.flatMap(wheelLeaves); }
 function wheelPt(c,r,a){ const t=(a-90)*Math.PI/180; return [c+r*Math.cos(t), c+r*Math.sin(t)]; }
 function wheelArc(c,r0,r1,a0,a1){
   const L=(a1-a0)>180?1:0, [x0,y0]=wheelPt(c,r1,a0),[x1,y1]=wheelPt(c,r1,a1),[x2,y2]=wheelPt(c,r0,a1),[x3,y3]=wheelPt(c,r0,a0);
   return `M${x0} ${y0}A${r1} ${r1} 0 ${L} 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 ${L} 0 ${x3} ${y3}Z`;
 }
 // Text along the slice's radius, flipped on the left half so it never reads upside down.
+// Names with " / " go on two lines; the size shrinks until the longest line fits the ring.
 function wheelLabel(c,r,a,txt,size,fill){
   const [x,y]=wheelPt(c,r,a), n=((a%360)+360)%360, rot = n<180 ? n-90 : n+90;
-  return `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" text-anchor="middle" dominant-baseline="central" transform="rotate(${rot} ${x} ${y})">${escapeHtml(txt)}</text>`;
+  const lines = txt.includes(' / ') ? txt.split(' / ').map((l,i,arr)=> i<arr.length-1 ? l+' /' : l) : [txt];
+  const fs = Math.min(size, 84/(Math.max(...lines.map(l=>l.length))*0.55));
+  const spans = lines.map((l,i)=>`<tspan x="${x}" dy="${i===0 ? -(lines.length-1)*0.55 : 1.1}em">${escapeHtml(l)}</tspan>`).join('');
+  return `<text x="${x}" y="${y}" font-size="${fs.toFixed(1)}" fill="${fill}" text-anchor="middle" dominant-baseline="central" transform="rotate(${rot} ${x} ${y})">${spans}</text>`;
 }
 function wheelShade(hex,t){ const n=parseInt(hex.slice(1),16), m=v=>Math.round(v*(1-t)); return `rgb(${m(n>>16)},${m(n>>8&255)},${m(n&255)})`; }
 const jsq = s => escapeHtml(s).replace(/'/g,"\\'");
@@ -1177,40 +1197,50 @@ function recentFlavours(){
   return out;
 }
 function FlavourWheelSvg(params){
-  const draft=params.draft, W=330, c=W/2, r0=62, r1=158;
-  const fam = params.family!=null ? FLAVOUR_WHEEL[params.family] : null;
-  const items = fam ? fam.k : FLAVOUR_WHEEL;
+  const draft=params.draft, W=330, c=W/2, r0=62, r1=158, path=params.path;
+  const fam = path.length ? FLAVOUR_WHEEL[path[0]] : null;
+  const sub = path.length>1 ? fam.k[path[1]] : null;
+  const node = sub || fam;
+  const items = node ? node.k : FLAVOUR_WHEEL;
   const N=items.length, step=360/N;
   let s='';
   items.forEach((it,i)=>{
     const a0=i*step, a1=a0+step, mid=a0+step/2;
-    if(!fam){
-      s += `<path class="wslice" d="${wheelArc(c,r0,r1,a0+.4,a1-.4)}" fill="${it.c}" onclick="A.wheelFamily(${i})"/>`;
-      s += wheelLabel(c,(r0+r1)/2+6,mid,it.n,13,'#F3E6D3');
-      const k = it.k.filter(n=>hasTag(draft,n)).length;
-      if(k){ const [x,y]=wheelPt(c,r1-16,mid+step*0.3); s += `<circle cx="${x}" cy="${y}" r="9" fill="var(--accent)"/><text x="${x}" y="${y}" font-size="11" fill="#000" text-anchor="middle" dominant-baseline="central">${k}</text>`; }
-    } else {
-      const on = hasTag(draft,it);
-      s += `<path class="wslice" d="${wheelArc(c,r0,r1,a0+.3,a1-.3)}" fill="${on?'var(--accent)':wheelShade(fam.c,.3)}" onclick="A.wheelToggle('${jsq(it)}')"/>`;
-      s += wheelLabel(c,(r0+r1)/2+6,mid,(on?'✓ ':'')+it,N>12?11:13,on?'#000':'#F3E6D3');
+    const leaf = typeof it==='string';
+    const name = leaf ? it : it.n;
+    const on = leaf && hasTag(draft,it);
+    const colour = fam ? fam.c : it.c;
+    // Slices that open further are drawn in the full family colour, pickable ones darker.
+    const fill = on ? 'var(--accent)' : (leaf ? wheelShade(colour,.38) : colour);
+    const act = leaf ? `A.wheelToggle('${jsq(it)}')` : `A.wheelOpen(${i})`;
+    s += `<path class="wslice" d="${wheelArc(c,r0,r1,a0+.3,a1-.3)}" fill="${fill}" onclick="${act}"/>`;
+    s += wheelLabel(c,(r0+r1)/2+6,mid,(on?'✓ ':'')+name,N>8?12:13.5,on?'#000':'#F3E6D3');
+    if(!leaf){
+      const k = wheelLeaves(it).filter(n=>hasTag(draft,n)).length;
+      if(k){ const [x,y]=wheelPt(c,r1-16,mid+Math.min(step*0.3,14)); s += `<circle cx="${x}" cy="${y}" r="9" fill="var(--accent)"/><text x="${x}" y="${y}" font-size="11" fill="#000" text-anchor="middle" dominant-baseline="central">${k}</text>`; }
     }
   });
-  const centre = fam
+  const centre = node
     ? `<g onclick="A.wheelBack()" style="cursor:pointer"><circle cx="${c}" cy="${c}" r="${r0-6}" fill="#000" stroke="${fam.c}" stroke-width="2"/>
-        <text x="${c}" y="${c-11}" font-size="22" fill="var(--accent)" text-anchor="middle">‹</text>
-        <text x="${c}" y="${c+11}" font-size="12" fill="var(--ink)" text-anchor="middle" letter-spacing="1.5">${escapeHtml(fam.n.toUpperCase())}</text></g>`
+        <text x="${c}" y="${c-14}" font-size="22" fill="var(--accent)" text-anchor="middle" dominant-baseline="central">‹</text>
+        ${node.n.toUpperCase().split(' / ').map((l,i,arr)=>`<text x="${c}" y="${c+10+i*14}" font-size="${node.n.length>14?9.5:11}" fill="var(--ink)" text-anchor="middle" dominant-baseline="central" letter-spacing="1.2">${escapeHtml(l)}${i<arr.length-1?' /':''}</text>`).join('')}</g>`
     : `<circle cx="${c}" cy="${c}" r="${r0-6}" fill="#000" stroke="var(--hair)"/>
        <text x="${c}" y="${c-8}" font-size="11.5" fill="var(--ink-dim)" text-anchor="middle" letter-spacing="2">PICK A</text>
        <text x="${c}" y="${c+9}" font-size="11.5" fill="var(--ink-dim)" text-anchor="middle" letter-spacing="2">FAMILY</text>`;
-  return `<div class="wheel-crumb">${fam ? 'All › '+escapeHtml(fam.n) : 'Tap a family, then its flavours'}</div>
+  const crumb = node ? ['All', fam.n, sub && sub.n].filter(Boolean).map(escapeHtml).join(' › ') : 'Tap a family, then its flavours';
+  const hint = !node ? 'Numbers show what you picked in a family'
+    : items.some(x=>typeof x!=='string') && items.some(x=>typeof x==='string') ? 'Bright slices open · dark ones are picked directly'
+    : 'Tap the centre or swipe right to go back';
+  return `<div class="wheel-crumb">${crumb}</div>
     <svg class="flavour-wheel" id="flavour-wheel" viewBox="0 0 ${W} ${W}"><g class="${params.zoomed?'wzoom':''}">${s}</g>${centre}</svg>
-    <div class="wheel-hint">${fam ? 'Tap the centre or swipe right to go back' : 'Numbers show what you picked in a family'}</div>`;
+    <div class="wheel-hint">${hint}</div>`;
 }
 function FlavourWheelResults(params){
   const draft=params.draft, t=(params.q||'').trim().toLowerCase();
   const chip = n=>`<button class="chip ${hasTag(draft,n)?'selected':''}" onclick="A.wheelToggle('${jsq(n)}')">${escapeHtml(n)}</button>`;
-  const groups = FLAVOUR_WHEEL.map(f=>({n:f.n, hits:f.n.toLowerCase().includes(t) ? f.k : f.k.filter(n=>n.toLowerCase().includes(t))})).filter(g=>g.hits.length);
-  const custom = allFlavorNames().filter(n=>n.toLowerCase().includes(t) && !FLAVOUR_WHEEL.some(f=>f.k.some(k=>k.toLowerCase()===n.toLowerCase())));
+  const groups = FLAVOUR_WHEEL.map(f=>({n:f.n, hits:[...new Set(f.n.toLowerCase().includes(t) ? wheelLeaves(f)
+      : f.k.flatMap(x=> typeof x==='string' ? (x.toLowerCase().includes(t)?[x]:[]) : x.n.toLowerCase().includes(t) ? x.k : x.k.filter(n=>n.toLowerCase().includes(t))))]})).filter(g=>g.hits.length);
+  const custom = allFlavorNames().filter(n=>n.toLowerCase().includes(t) && !FLAVOUR_WHEEL.some(f=>wheelLeaves(f).some(k=>k.toLowerCase()===n.toLowerCase())));
   if(custom.length) groups.push({n:'Your tags', hits:custom});
   const exact = groups.some(g=>g.hits.some(n=>n.toLowerCase()===t));
   return groups.map(g=>`<div class="wheel-group">${escapeHtml(g.n)}</div><div class="chip-row">${g.hits.map(chip).join('')}</div>`).join('')
@@ -1808,10 +1838,10 @@ const A = {
   setDrinkStar(typeId,val){ const d=currentTop().params.draft; const cur=d.starsByType[typeId]||0; d.starsByType[typeId]=(cur===val)?0:val; render(); },
   openFlavourWheel(){
     const d=currentTop().params.draft;
-    openModal('flavour-wheel', {draft:d, before:[...d.flavorTags], family:null, q:'', zoomed:false});
+    openModal('flavour-wheel', {draft:d, before:[...d.flavorTags], path:[], q:'', zoomed:false});
   },
-  wheelFamily(i){ const p=Nav.modal.params; p.family=i; p.zoomed=true; render(); p.zoomed=false; },
-  wheelBack(){ const p=Nav.modal.params; p.family=null; p.zoomed=true; render(); p.zoomed=false; },
+  wheelOpen(i){ const p=Nav.modal.params; p.path.push(i); p.zoomed=true; render(); p.zoomed=false; },
+  wheelBack(){ const p=Nav.modal.params; if(!p.path.length) return; p.path.pop(); p.zoomed=true; render(); p.zoomed=false; },
   wheelToggle(name){
     const d=Nav.modal.params.draft; const i=d.flavorTags.findIndex(f=>f.toLowerCase()===name.toLowerCase());
     if(i>=0) d.flavorTags.splice(i,1); else d.flavorTags.push(name);
@@ -2129,7 +2159,7 @@ const SWIPE_EDGE_PX = 20;
 function initWheelSwipe(){
   let x0=null, y0=0;
   document.addEventListener('touchstart', e=>{
-    x0 = (Nav.modal && Nav.modal.screen==='flavour-wheel' && Nav.modal.params.family!=null && e.target.closest && e.target.closest('#wheel-body')) ? e.touches[0].clientX : null;
+    x0 = (Nav.modal && Nav.modal.screen==='flavour-wheel' && Nav.modal.params.path.length && e.target.closest && e.target.closest('#wheel-body')) ? e.touches[0].clientX : null;
     y0 = e.touches[0].clientY;
   }, {passive:true});
   document.addEventListener('touchend', e=>{
