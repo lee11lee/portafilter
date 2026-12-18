@@ -1148,28 +1148,28 @@ function HistoryShotRow(shot, showBean){
    like the chips, so backups and history need no change. Cancel restores the tags the
    sheet was opened with. */
 // Family -> sub-category -> flavour. A sub-category given as a plain string has no
-// flavours of its own and is picked directly (e.g. "Schwarzer Tee").
+// flavours of its own and is picked directly (e.g. "Black Tea").
 const FLAVOUR_WHEEL = [
-  {n:'Blumig', c:'#A9607F', k:['Schwarzer Tee', {n:'Blumig', k:['Kamille','Rose','Jasmin']}]},
-  {n:'Fruchtig', c:'#B4472F', k:[
-    {n:'Beere', k:['Brombeere','Himbeere','Blaubeere','Erdbeere']},
-    {n:'Trockenfrucht', k:['Rosine','Pflaume']},
-    {n:'Andere Früchte', k:['Kokosnuss','Kirsche','Granatapfel','Ananas','Traube','Apfel','Pfirsich','Birne']},
-    {n:'Zitrusfrucht', k:['Grapefruit','Orange','Zitrone','Limette']}]},
-  {n:'Sauer / Fermentiert', c:'#7F5482', k:[
-    {n:'Sauer', k:['Saueraromen','Essigsäure','Buttersäure','Isovaleriansäure','Zitronensäure','Apfelsäure']},
-    {n:'Alkohol / Fermentiert', k:['Weinartig','Whiskey','Fermentiert','Überreif']}]},
-  {n:'Grün / Pflanzlich', c:'#5E7A3C', k:['Olivenöl','Roh',
-    {n:'Grün / Vegetativ', k:['Unreif','Erbsenschote','Frisch','Dunkelgrün','Pflanzlich','Heuartig','Kräuterartig']}, 'Bohnig']},
-  {n:'Andere', c:'#56636B', k:[
-    {n:'Papierig / Muffig', k:['Abgestanden','Karton','Papierig','Holzig','Schimmlig / Feucht','Muffig / Staubig','Muffig / Erdig','Tierisch','Brühig','Phenolisch']},
-    {n:'Chemisch', k:['Bitter','Salzig','Medizinisch','Petroleum','Skunkig','Gummi']}]},
-  {n:'Geröstet', c:'#6A5442', k:['Pfeifentabak','Tabak',
-    {n:'Verbrannt', k:['Scharf / Beißend','Aschig','Rauchig','Röstbraun']},
-    {n:'Getreide', k:['Getreide','Malz']}]},
-  {n:'Gewürze', c:'#963B28', k:['Scharf','Pfeffer', {n:'Braune Gewürze', k:['Anis','Muskatnuss','Zimt','Nelke']}]},
-  {n:'Nussig / Kakao', c:'#7C4C2C', k:[{n:'Nussig', k:['Erdnuss','Haselnuss','Mandel']}, {n:'Kakao', k:['Schokolade','Dunkle Schokolade']}]},
-  {n:'Süß', c:'#C68A2C', k:[{n:'Brauner Zucker', k:['Melasse','Ahornsirup','Karamellisiert','Honig']}, 'Vanille','Vanillin','Süße Aromastoffe','Allgemein süß']}
+  {n:'Floral', c:'#A9607F', k:['Black Tea', {n:'Floral', k:['Chamomile','Rose','Jasmine']}]},
+  {n:'Fruity', c:'#B4472F', k:[
+    {n:'Berry', k:['Blackberry','Raspberry','Blueberry','Strawberry']},
+    {n:'Dried Fruit', k:['Raisin','Prune']},
+    {n:'Other Fruit', k:['Coconut','Cherry','Pomegranate','Pineapple','Grape','Apple','Peach','Pear']},
+    {n:'Citrus Fruit', k:['Grapefruit','Orange','Lemon','Lime']}]},
+  {n:'Sour / Fermented', c:'#7F5482', k:[
+    {n:'Sour', k:['Sour Aromatics','Acetic Acid','Butyric Acid','Isovaleric Acid','Citric Acid','Malic Acid']},
+    {n:'Alcohol / Fermented', k:['Winey','Whiskey','Fermented','Overripe']}]},
+  {n:'Green / Vegetative', c:'#5E7A3C', k:['Olive Oil','Raw',
+    {n:'Green / Vegetative', k:['Under-ripe','Peapod','Fresh','Dark Green','Vegetative','Hay-like','Herb-like']}, 'Beany']},
+  {n:'Other', c:'#56636B', k:[
+    {n:'Papery / Musty', k:['Stale','Cardboard','Papery','Woody','Moldy / Damp','Musty / Dusty','Musty / Earthy','Animalic','Meaty / Brothy','Phenolic']},
+    {n:'Chemical', k:['Bitter','Salty','Medicinal','Petroleum','Skunky','Rubber']}]},
+  {n:'Roasted', c:'#6A5442', k:['Pipe Tobacco','Tobacco',
+    {n:'Burnt', k:['Acrid','Ashy','Smoky','Brown, Roast']},
+    {n:'Cereal', k:['Grain','Malt']}]},
+  {n:'Spices', c:'#963B28', k:['Pungent','Pepper', {n:'Brown Spice', k:['Anise','Nutmeg','Cinnamon','Clove']}]},
+  {n:'Nutty / Cocoa', c:'#7C4C2C', k:[{n:'Nutty', k:['Peanuts','Hazelnut','Almond']}, {n:'Cocoa', k:['Chocolate','Dark Chocolate']}]},
+  {n:'Sweet', c:'#C68A2C', k:[{n:'Brown Sugar', k:['Molasses','Maple Syrup','Caramelized','Honey']}, 'Vanilla','Vanillin','Overall Sweet','Sweet Aromatics']}
 ];
 // Every pickable name under a node (a family, a sub-category, or a plain string itself).
 function wheelLeaves(node){ return typeof node==='string' ? [node] : node.k.flatMap(wheelLeaves); }
