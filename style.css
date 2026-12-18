@@ -333,3 +333,14 @@ input::placeholder,textarea::placeholder{color:var(--ink-faint);}
 .wheel-tray{position:sticky; bottom:0; background:var(--ground); border-top:1px solid var(--hair); margin:14px -16px 0; padding:10px 16px calc(12px + env(safe-area-inset-bottom));}
 .wheel-tray .k{margin-bottom:6px;}
 .wheel-empty{font-size:13px; color:var(--ink-faint);}
+
+/* Log shot: "From last time" card (plan left on the bag's previous shot) */
+.next-card{position:relative; border:1px solid var(--accent); padding:10px 34px 10px 12px; margin-top:10px; background:rgba(184,98,27,.08);}
+.next-card .nc-top{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;}
+.next-card .nc-k{font-family:'Barlow Semi Condensed',sans-serif; font-weight:600; font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:var(--accent);}
+.next-card .nc-last{font-family:'Barlow Semi Condensed',sans-serif; font-weight:600; font-size:13px; color:var(--ink-dim);}
+.next-card .nc-x{position:absolute; top:2px; right:2px; width:34px; height:34px; color:var(--ink-faint); font-size:20px; line-height:1; background:none;}
+.next-card .nc-note{font-family:'Barlow Condensed',sans-serif; font-weight:600; font-size:20px; color:var(--ink); margin-top:4px; line-height:1.2;}
+.next-card .nc-set{margin-right:-22px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; padding-top:8px; border-top:1px solid var(--hair); font-size:13px; color:var(--ink-dim);}
+.next-card .nc-set b{color:var(--ink); font-weight:600;}
+.next-card .nc-set button{flex:none; font-family:'Barlow Semi Condensed',sans-serif; font-weight:600; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); border:1px solid var(--accent); padding:7px 12px; min-height:34px; background:none;}

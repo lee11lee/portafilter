@@ -6,7 +6,7 @@
 /* Bump this string with every change that gets shipped, so the Setup screen always
    shows which build is actually running — the fastest way to tell whether an update
    to app.js actually reached this device (vs. still loading a cached/old copy). */
-const APP_VERSION = 'v20 · 2026-12-18';
+const APP_VERSION = 'v21 · 2026-12-18';
 
 /* ---------- Storage ---------- */
 const STORE_KEY = 'dialin_v1';
@@ -923,16 +923,64 @@ function makeShotDraft(bean, existingShot){
       acidity:existingShot.acidity, sweetness:existingShot.sweetness, bitterness:existingShot.bitterness,
       bodyIntensity:existingShot.body, aftertaste:existingShot.aftertaste, extractionBalance:existingShot.extractionBalance,
       flavorTags:[...existingShot.flavorTags], starsByType:stars, addingFlavor:false, newFlavorText:'',
-      rpm: existingShot.rpm!=null ? existingShot.rpm : null };
+      rpm: existingShot.rpm!=null ? existingShot.rpm : null,
+      nextGrind: existingShot.nextGrind!=null ? String(existingShot.nextGrind) : '',
+      nextYield: existingShot.nextYield!=null ? String(existingShot.nextYield) : '',
+      nextTime: existingShot.nextTime!=null ? String(existingShot.nextTime) : '',
+      nextNote: existingShot.nextNote || '' };
   }
   const last = shotsForBean(bean.id)[0];
   let gv = 5;
   if(last){ const p=parseFloat(last.grindSetting); if(!isNaN(p)) gv=p; }
   if(grinder) gv = Math.max(grinder.grindDialMin, Math.min(grinder.grindDialMax, gv));
-  return { dose:DEFAULT_DOSE, yieldG:DEFAULT_DOSE*DEFAULT_RATIO, time:20, grindValue:gv, grindText: last?last.grindSetting:'',
+  const draft = { dose:DEFAULT_DOSE, yieldG:DEFAULT_DOSE*DEFAULT_RATIO, time:20, grindValue:gv, grindText: last?last.grindSetting:'',
     recipeName:'', notes:'', acidity:3, sweetness:3, bitterness:3, bodyIntensity:3, aftertaste:3, extractionBalance:5,
     flavorTags:[], starsByType:{}, addingFlavor:false, newFlavorText:'',
-    rpm: defaultRpmFor(bean, grinder) };
+    rpm: defaultRpmFor(bean, grinder), nextGrind:'', nextYield:'', nextTime:'', nextNote:'' };
+  // "Next time" plan left on this bag's last shot: pre-fill it and show the card on Log shot.
+  if(last && hasNextPlan(last)){
+    draft.fromLast = {shotId:last.id, applied:false, hidden:false,
+      orig:{grindValue:draft.grindValue, grindText:draft.grindText, dose:draft.dose, yieldG:draft.yieldG, time:draft.time}};
+    applyNextPlan(draft, last);
+  }
+  return draft;
+}
+/* ---------- "Next time" ----------
+   On Taste it you can leave a plan for the next shot of the same bag: grind, yield, time
+   (each optional) and a note. The next "Log shot" for that bag starts with those values
+   filled in and shows a card with last shot's numbers and the note; Undo puts back what
+   the shot would otherwise have started with. Once that next shot is saved it becomes the
+   bag's latest shot, so the plan naturally stops showing. */
+function parseNum(v){ const n=parseFloat(String(v==null?'':v).replace(',','.')); return isNaN(n)?null:n; }
+function hasNextPlan(shot){ return (shot.nextGrind!=null && shot.nextGrind!=='') || shot.nextYield!=null || shot.nextTime!=null || !!(shot.nextNote||'').trim(); }
+function applyNextPlan(draft, shot){
+  const grinder = activeGrinder();
+  if(shot.nextGrind!=null && shot.nextGrind!==''){
+    if(!grinder || grinder.useDialForGrind){
+      const g=parseNum(shot.nextGrind);
+      if(g!=null) draft.grindValue = grinder ? Math.max(grinder.grindDialMin, Math.min(grinder.grindDialMax, g)) : g;
+    } else draft.grindText = String(shot.nextGrind);
+  }
+  // A planned yield only makes sense with the same dose, so the dose comes from that shot too.
+  if(shot.nextYield!=null){ draft.yieldG = shot.nextYield; if(shot.doseGrams) draft.dose = shot.doseGrams; }
+  if(shot.nextTime!=null) draft.time = shot.nextTime;
+  draft.fromLast.applied = true;
+}
+function NextPlanCard(draft){
+  const fl = draft.fromLast; if(!fl || fl.hidden) return '';
+  const last = findShot(fl.shotId); if(!last) return '';
+  const set = [];
+  if(last.nextGrind!=null && last.nextGrind!=='') set.push(`Grind <b>${escapeHtml(String(last.nextGrind))}</b>`);
+  if(last.nextYield!=null) set.push(`Yield <b>${fmtNum(last.nextYield,1)} g</b>`);
+  if(last.nextTime!=null) set.push(`Time <b>${last.nextTime} s</b>`);
+  return `<div class="next-card">
+      <div class="nc-top"><span class="nc-k">From last time</span>
+        <span class="nc-last">Grind ${escapeHtml(last.grindSetting)} · ${fmtNum(last.doseGrams,1)} → ${fmtNum(last.yieldGrams,1)} g · ${last.timeSeconds} s</span>
+        <button class="nc-x" onclick="A.hideNextPlan()" aria-label="Hide">×</button></div>
+      ${(last.nextNote||'').trim() ? `<div class="nc-note">“${escapeHtml(last.nextNote.trim())}”</div>` : ''}
+      ${set.length ? `<div class="nc-set"><span>${fl.applied ? 'Set' : 'Not applied'}: ${set.join(' · ')}</span>
+        <button onclick="A.toggleNextPlan()">${fl.applied ? 'Undo' : 'Apply'}</button></div>` : ''}
+    </div>`;
 }
 /* ---------- Grinder RPM presets ----------
    A grinder can carry a list of motor speeds (grinder.rpmPresets, e.g. a variable-speed
@@ -1007,6 +1055,7 @@ function GrindParamsStepView(bean, params){
 
   return `
     ${detailHeader('Log shot', escapeHtml(bean.name)+' · day '+days, 'A.popShotFlow()')}
+    ${params.shotId ? '' : NextPlanCard(draft)}
     <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:9px;">
       <span class="section-label" style="margin:0;">Recipe</span>
       <span class="bsc" style="font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim);">drag · pull down to refine</span>
@@ -1042,6 +1091,8 @@ function GrindParamsStepView(bean, params){
 
 function TasteStepView(bean, params){
   const draft = params.draft;
+  const tg = activeGrinder();
+  const curGrind = (!tg || tg.useDialForGrind) ? fmtNum(draft.grindValue,1) : (draft.grindText||'');
   const days = daysOffRoast(bean);
   const tastes = [
     {key:'acidity', label:'Acidity'},
@@ -1091,7 +1142,19 @@ function TasteStepView(bean, params){
       <input type="text" value="${escapeHtml(draft.notes)}" placeholder="Anything else worth remembering" style="color:var(--ink);"
         oninput="A.setDraftField('notes',this.value)">
     </div>
-    <button class="btn-primary" style="margin-top:7px;" onclick="A.saveShotAction()">${params.shotId?'Save changes':'Save shot'}</button>
+    <div style="margin:16px 0 6px;"><span class="section-label" style="margin:0;">Next time</span></div>
+    <div class="bsc" style="font-size:11px;color:var(--ink-faint);margin:-2px 0 6px;">Pre-filled on the next Log shot of this bag. Leave empty to keep.</div>
+    <div class="plate-grid-row" style="border:1px solid var(--hair);">
+      <div class="field-plate"><div class="fl">Grind</div><input type="text" inputmode="decimal" value="${escapeHtml(draft.nextGrind)}" placeholder="${escapeHtml(curGrind)}" oninput="A.setDraftField('nextGrind',this.value)"></div>
+      <div class="field-plate"><div class="fl">Yield g</div><input type="text" inputmode="decimal" value="${escapeHtml(draft.nextYield)}" placeholder="${fmtNum(draft.yieldG,1)}" oninput="A.setDraftField('nextYield',this.value)"></div>
+      <div class="field-plate"><div class="fl">Time s</div><input type="text" inputmode="numeric" value="${escapeHtml(draft.nextTime)}" placeholder="${Math.round(draft.time)}" oninput="A.setDraftField('nextTime',this.value)"></div>
+    </div>
+    <div class="dashed-field" style="margin-top:7px;">
+      <span class="dlabel">Note</span>
+      <input type="text" value="${escapeHtml(draft.nextNote)}" placeholder="e.g. ran fast, go finer" style="color:var(--ink);"
+        oninput="A.setDraftField('nextNote',this.value)">
+    </div>
+    <button class="btn-primary" style="margin-top:12px;" onclick="A.saveShotAction()">${params.shotId?'Save changes':'Save shot'}</button>
     ${params.shotId ? `<button class="btn-danger-outline" onclick="A.deleteShotConfirm('${params.shotId}')">Delete shot</button>` : ''}
     </div>
   `;
@@ -1815,20 +1878,31 @@ const A = {
     p.draft.recipeName = r.name; render(); },
   setTaste(key,val){ const d=currentTop().params.draft; d[key]=val; render(); },
   bumpExtraction(delta){ const d=currentTop().params.draft; d.extractionBalance=Math.max(1,Math.min(10,d.extractionBalance+delta)); render(); },
+  toggleNextPlan(){
+    const d=currentTop().params.draft, fl=d.fromLast; if(!fl) return;
+    if(fl.applied){ Object.assign(d, fl.orig); fl.applied=false; }
+    else { const last=findShot(fl.shotId); if(last) applyNextPlan(d,last); }
+    render();
+  },
+  hideNextPlan(){ const d=currentTop().params.draft; if(d.fromLast) d.fromLast.hidden=true; render(); },
   saveShotAction(){
     const p = currentTop().params; const d = p.draft; const grinder = activeGrinder();
     const finalGrind = (grinder && grinder.useDialForGrind) ? d.grindValue.toFixed(1) : d.grindText;
     const ratings = Object.keys(d.starsByType).filter(k=>d.starsByType[k]>0).map(k=>({drinkType:k, stars:d.starsByType[k]}));
+    const ng = String(d.nextGrind||'').trim().replace(',','.');
+    const nextPlan = { nextGrind: ng==='' ? null : ((grinder && !grinder.useDialForGrind) || isNaN(parseFloat(ng)) ? ng : String(parseFloat(ng))),
+      nextYield: parseNum(d.nextYield), nextTime: parseNum(d.nextTime)!=null ? Math.round(parseNum(d.nextTime)) : null,
+      nextNote: (d.nextNote||'').trim() };
     if(p.shotId){
       const shot = findShot(p.shotId);
       Object.assign(shot, {doseGrams:d.dose, yieldGrams:d.yieldG, timeSeconds:Math.round(d.time), grindSetting:finalGrind, rpm:d.rpm!=null?d.rpm:null,
         recipeName:d.recipeName, freeNotes:d.notes, acidity:d.acidity, sweetness:d.sweetness, bitterness:d.bitterness,
-        body:d.bodyIntensity, aftertaste:d.aftertaste, extractionBalance:d.extractionBalance, flavorTags:d.flavorTags, ratings});
+        body:d.bodyIntensity, aftertaste:d.aftertaste, extractionBalance:d.extractionBalance, flavorTags:d.flavorTags, ratings}, nextPlan);
     } else {
       DB.shots.push({id:uid(), beanId:p.beanId, date:new Date().toISOString(), doseGrams:d.dose, yieldGrams:d.yieldG,
         timeSeconds:Math.round(d.time), grindSetting:finalGrind, rpm:d.rpm!=null?d.rpm:null, recipeName:d.recipeName, freeNotes:d.notes,
         acidity:d.acidity, sweetness:d.sweetness, bitterness:d.bitterness, body:d.bodyIntensity, aftertaste:d.aftertaste,
-        extractionBalance:d.extractionBalance, flavorTags:d.flavorTags, ratings});
+        extractionBalance:d.extractionBalance, flavorTags:d.flavorTags, ratings, ...nextPlan});
     }
     const t = (d.recipeName||'').trim();
     if(t && !DB.recipes.some(r=>r.name.toLowerCase()===t.toLowerCase())) DB.recipes.push({id:uid(),name:t,notes:'',createdAt:Date.now()});
