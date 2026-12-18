@@ -907,7 +907,7 @@ const GRIND_RANGE_FALLBACK = {min:0,max:10,step:0.1};
 const DOSE_RANGE = {min:14,max:24,step:0.1};
 const YIELD_RANGE = {min:20,max:80,step:0.5};
 const TIME_RANGE = {min:5,max:60,step:1};
-// Starting point for a newly logged shot (editing an existing shot keeps its own values).
+// Starting point for a bag's first shot (later shots start from the bag's last shot; editing keeps its own values).
 const DEFAULT_DOSE = 20;    // grams
 const DEFAULT_RATIO = 3;    // yield = dose × ratio, i.e. 1:3 → 60 g
 
@@ -933,7 +933,9 @@ function makeShotDraft(bean, existingShot){
   let gv = 5;
   if(last){ const p=parseFloat(last.grindSetting); if(!isNaN(p)) gv=p; }
   if(grinder) gv = Math.max(grinder.grindDialMin, Math.min(grinder.grindDialMax, gv));
-  const draft = { dose:DEFAULT_DOSE, yieldG:DEFAULT_DOSE*DEFAULT_RATIO, time:20, grindValue:gv, grindText: last?last.grindSetting:'',
+  // Dose, yield and time start from this bag's last shot; the defaults only apply to a bag's first shot.
+  const draft = { dose: last ? last.doseGrams : DEFAULT_DOSE, yieldG: last ? last.yieldGrams : DEFAULT_DOSE*DEFAULT_RATIO,
+    time: last ? last.timeSeconds : 20, grindValue:gv, grindText: last?last.grindSetting:'',
     recipeName: last ? (last.recipeName||'') : '', notes:'', acidity:3, sweetness:3, bitterness:3, bodyIntensity:3, aftertaste:3, extractionBalance:5,
     flavorTags:[], starsByType:{}, addingFlavor:false, newFlavorText:'',
     rpm: defaultRpmFor(bean, grinder), nextGrind:'', nextYield:'', nextTime:'', nextNote:'' };
@@ -961,8 +963,7 @@ function applyNextPlan(draft, shot){
       if(g!=null) draft.grindValue = grinder ? Math.max(grinder.grindDialMin, Math.min(grinder.grindDialMax, g)) : g;
     } else draft.grindText = String(shot.nextGrind);
   }
-  // A planned yield only makes sense with the same dose, so the dose comes from that shot too.
-  if(shot.nextYield!=null){ draft.yieldG = shot.nextYield; if(shot.doseGrams) draft.dose = shot.doseGrams; }
+  if(shot.nextYield!=null) draft.yieldG = shot.nextYield;
   if(shot.nextTime!=null) draft.time = shot.nextTime;
   draft.fromLast.applied = true;
 }
